@@ -241,21 +241,44 @@ class InvoiceController extends Controller
             return back()->withErrors(['amount' => "Payment amount cannot exceed the pending due of ₹" . number_format($invoice->due_amount, 2)]);
         }
 
-        $txnNo = PaymentTransaction::generateTransactionNo();
-        $recNo = PaymentTransaction::generateReceiptNo();
+        $transaction = null;
+        $attempts = 0;
+        $lastException = null;
 
-        $transaction = PaymentTransaction::create([
-            'invoice_id' => $invoice->id,
-            'patient_id' => $invoice->patient_id,
-            'transaction_no' => $txnNo,
-            'amount' => $validated['amount'],
-            'payment_method' => $validated['payment_method'],
-            'payment_date' => $validated['payment_date'] ?? now()->toDateString(),
-            'transaction_reference' => $validated['transaction_reference'] ?? $validated['reference_no'] ?? null,
-            'collected_by' => auth()->user()->name ?? 'Doctor',
-            'receipt_no' => $recNo,
-            'notes' => $validated['notes'] ?? 'Due collection',
-        ]);
+        while ($attempts < 3 && !$transaction) {
+            $attempts++;
+            try {
+                $txnNo = PaymentTransaction::generateTransactionNo();
+                $recNo = PaymentTransaction::generateReceiptNo();
+
+                $transaction = PaymentTransaction::create([
+                    'invoice_id' => $invoice->id,
+                    'patient_id' => $invoice->patient_id,
+                    'transaction_no' => $txnNo,
+                    'amount' => $validated['amount'],
+                    'payment_method' => $validated['payment_method'],
+                    'payment_date' => $validated['payment_date'] ?? now()->toDateString(),
+                    'transaction_reference' => $validated['transaction_reference'] ?? $validated['reference_no'] ?? null,
+                    'collected_by' => auth()->user()->name ?? 'Doctor',
+                    'receipt_no' => $recNo,
+                    'notes' => $validated['notes'] ?? 'Due collection',
+                ]);
+            } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+                $lastException = $e;
+                usleep(50000);
+            } catch (\Illuminate\Database\QueryException $e) {
+                if (isset($e->errorInfo[1]) && $e->errorInfo[1] == 1062) {
+                    $lastException = $e;
+                    usleep(50000);
+                } else {
+                    throw $e;
+                }
+            }
+        }
+
+        if (!$transaction && $lastException) {
+            throw $lastException;
+        }
 
         // Auto-recalculate invoice balances
         $invoice->recalculate();

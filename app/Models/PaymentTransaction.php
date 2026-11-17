@@ -26,14 +26,50 @@ class PaymentTransaction extends Model
 
     public static function generateTransactionNo(): string
     {
-        $count = self::whereYear('created_at', now()->year)->whereMonth('created_at', now()->month)->count() + 1;
-        return 'TXN-' . now()->format('Ym') . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+        $prefix = 'TXN-' . now()->format('Ym') . '-';
+
+        $latest = self::where('transaction_no', 'like', $prefix . '%')
+            ->orderByRaw('LENGTH(transaction_no) DESC, transaction_no DESC')
+            ->first();
+
+        if ($latest && preg_match('/' . preg_quote($prefix, '/') . '(\d+)/', $latest->transaction_no, $matches)) {
+            $nextSeq = ((int) $matches[1]) + 1;
+        } else {
+            $nextSeq = 1;
+        }
+
+        $txnNo = $prefix . str_pad($nextSeq, 4, '0', STR_PAD_LEFT);
+
+        while (self::where('transaction_no', $txnNo)->exists()) {
+            $nextSeq++;
+            $txnNo = $prefix . str_pad($nextSeq, 4, '0', STR_PAD_LEFT);
+        }
+
+        return $txnNo;
     }
 
     public static function generateReceiptNo(): string
     {
-        $count = self::whereYear('created_at', now()->year)->whereMonth('created_at', now()->month)->count() + 1;
-        return 'REC-' . now()->format('Ym') . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+        $prefix = 'REC-' . now()->format('Ym') . '-';
+
+        $latest = self::where('receipt_no', 'like', $prefix . '%')
+            ->orderByRaw('LENGTH(receipt_no) DESC, receipt_no DESC')
+            ->first();
+
+        if ($latest && preg_match('/' . preg_quote($prefix, '/') . '(\d+)/', $latest->receipt_no, $matches)) {
+            $nextSeq = ((int) $matches[1]) + 1;
+        } else {
+            $nextSeq = 1;
+        }
+
+        $recNo = $prefix . str_pad($nextSeq, 4, '0', STR_PAD_LEFT);
+
+        while (self::where('receipt_no', $recNo)->exists()) {
+            $nextSeq++;
+            $recNo = $prefix . str_pad($nextSeq, 4, '0', STR_PAD_LEFT);
+        }
+
+        return $recNo;
     }
 
     public function invoice()
